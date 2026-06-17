@@ -1,121 +1,122 @@
-version: "3.8"
-
 services:
   # ============================================
   # PostgreSQL Database
   # ============================================
   db:
-    image: postgres:16-alpine
-    restart: unless-stopped
+    image: 'postgres:16-alpine'
     environment:
-      POSTGRES_DB: ${DB_DATABASE:-gwydecrypt}
-      POSTGRES_USER: ${DB_USERNAME:-gwydecrypt}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+      POSTGRES_DB: '${DB_DATABASE:-gwydecrypt}'
+      POSTGRES_USER: '${DB_USERNAME:-gwydecrypt}'
+      POSTGRES_PASSWORD: '${DB_PASSWORD:-secret}'
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - 'pgdata:/var/lib/postgresql/data'
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-gwydecrypt}"]
-      interval: 10s
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U ${DB_USERNAME:-gwydecrypt} -d ${DB_DATABASE:-gwydecrypt}'
+      interval: 5s
       timeout: 5s
       retries: 5
-    networks:
-      - gwydecrypt
+    restart: unless-stopped
 
   # ============================================
   # Redis (Cache + Queue + Session)
   # ============================================
   redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    image: 'redis:7-alpine'
+    command: 'redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru'
     volumes:
-      - redisdata:/data
+      - 'redisdata:/data'
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        - CMD
+        - redis-cli
+        - ping
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - gwydecrypt
+    restart: unless-stopped
 
   # ============================================
   # Backend - Laravel API
   # Image: ghcr.io/gwydeonwow/gwydecrypt-backend
   # ============================================
   backend:
-    image: ghcr.io/gwydeonwow/gwydecrypt-backend:latest
-    restart: unless-stopped
+    image: 'ghcr.io/gwydeonwow/gwydecrypt-backend:latest'
+    environment:
+      APP_NAME: 'GwydeCrypt'
+      APP_ENV: 'production'
+      APP_KEY: '${APP_KEY:?APP_KEY is required}'
+      APP_DEBUG: 'false'
+      APP_URL: '${APP_URL:-http://localhost}'
+
+      DB_CONNECTION: 'pgsql'
+      DB_HOST: 'db'
+      DB_PORT: '5432'
+      DB_DATABASE: '${DB_DATABASE:-gwydecrypt}'
+      DB_USERNAME: '${DB_USERNAME:-gwydecrypt}'
+      DB_PASSWORD: '${DB_PASSWORD:-secret}'
+
+      CACHE_DRIVER: 'redis'
+      QUEUE_CONNECTION: 'redis'
+      SESSION_DRIVER: 'redis'
+      SESSION_DOMAIN: '${SESSION_DOMAIN:-localhost}'
+
+      REDIS_HOST: 'redis'
+      REDIS_PASSWORD: 'null'
+      REDIS_PORT: '6379'
+
+      LOG_CHANNEL: 'stderr'
+      LOG_LEVEL: '${LOG_LEVEL:-warning}'
+
+      COINGECKO_API_URL: 'https://api.coingecko.com/api/v3'
+      ZERION_API_URL: 'https://api.zerion.io/v1'
+      JUPITER_API_URL: 'https://price.jup.ag/v4'
+
+      ADMIN_EMAILS: '${ADMIN_EMAILS:-admin@gwydecrypt.com}'
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    environment:
-      APP_NAME: GwydeCrypt
-      APP_ENV: production
-      APP_KEY: ${APP_KEY}
-      APP_DEBUG: "false"
-      APP_URL: ${APP_URL:-http://localhost}
-
-      DB_CONNECTION: pgsql
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_DATABASE: ${DB_DATABASE:-gwydecrypt}
-      DB_USERNAME: ${DB_USERNAME:-gwydecrypt}
-      DB_PASSWORD: ${DB_PASSWORD:-secret}
-
-      CACHE_DRIVER: redis
-      QUEUE_CONNECTION: redis
-      SESSION_DRIVER: redis
-      SESSION_DOMAIN: ${SESSION_DOMAIN:-localhost}
-
-      REDIS_HOST: redis
-      REDIS_PASSWORD: null
-      REDIS_PORT: 6379
-
-      LOG_CHANNEL: stderr
-      LOG_LEVEL: ${LOG_LEVEL:-warning}
-
-      COINGECKO_API_URL: https://api.coingecko.com/api/v3
-      ZERION_API_URL: https://api.zerion.io/v1
-      JUPITER_API_URL: https://price.jup.ag/v4
-
-      ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@gwydecrypt.com}
-    expose:
-      - "80"
+    healthcheck:
+      test:
+        - CMD
+        - 'curl'
+        - '-sf'
+        - 'http://127.0.0.1/api/health'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     volumes:
-      - backend_storage:/var/www/html/storage
-    networks:
-      - gwydecrypt
+      - 'backend_storage:/var/www/html/storage'
+    restart: unless-stopped
 
   # ============================================
   # Frontend - React SPA
   # Image: ghcr.io/gwydeonwow/gwydecrypt-frontend
   # ============================================
   frontend:
-    image: ghcr.io/gwydeonwow/gwydecrypt-frontend:latest
-    restart: unless-stopped
+    image: 'ghcr.io/gwydeonwow/gwydecrypt-frontend:latest'
     depends_on:
       - backend
-    expose:
-      - "80"
-    networks:
-      - gwydecrypt
+    healthcheck:
+      test:
+        - CMD
+        - 'wget'
+        - '-qO-'
+        - 'http://127.0.0.1/'
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
 
 # ============================================
 # Volumes
 # ============================================
 volumes:
-  pgdata:
-    driver: local
-  redisdata:
-    driver: local
-  backend_storage:
-    driver: local
-
-# ============================================
-# Network
-# ============================================
-networks:
-  gwydecrypt:
-    driver: bridge
+  pgdata: null
+  redisdata: null
+  backend_storage: null
